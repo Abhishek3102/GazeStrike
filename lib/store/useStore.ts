@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { AIRCRAFT, CAMPAIGN, rankForXp } from "@/lib/engine/content";
+import { AIRCRAFT, CAMPAIGN, RETICLES, rankForXp } from "@/lib/engine/content";
 import type { AimSource, Quality, RunResult, Smoothing } from "@/lib/engine/types";
 
 export interface Settings {
@@ -46,6 +46,11 @@ export interface ProgressState {
   missions: Record<string, MissionProgress>;
   recent: RunResult[];
   lastResult: RunResult | null;
+  ownedReticles: string[];
+  reticle: string;
+  claimed: Record<string, boolean>;
+  /** story flags (for example "jinx-dead") for the crew room and memorial wall */
+  flags: Record<string, boolean>;
 }
 
 const EMPTY_PROGRESS: ProgressState = {
@@ -55,6 +60,10 @@ const EMPTY_PROGRESS: ProgressState = {
   missions: {},
   recent: [],
   lastResult: null,
+  ownedReticles: ["classic"],
+  reticle: "classic",
+  claimed: {},
+  flags: {},
 };
 
 export interface SaveSummary {
@@ -71,6 +80,9 @@ interface StoreState {
   resetSettings: () => void;
   saveRun: (result: RunResult) => SaveSummary;
   equipAircraft: (id: string) => boolean;
+  buyReticle: (id: string) => boolean;
+  equipReticle: (id: string) => void;
+  claimChallenge: (key: string, reward: number) => boolean;
   resetProgress: () => void;
 }
 
@@ -129,14 +141,21 @@ export const useStore = create<StoreState>()(
         }
 
         const recent = [result, ...prev.recent].slice(0, 25);
+        let flags = prev.flags ?? {};
+        if (result.flags && result.flags.length > 0) {
+          flags = { ...flags };
+          for (const f of result.flags) flags[f] = true;
+        }
         set({
           progress: {
+            ...prev,
             xp: prev.xp + result.xp,
             credits: prev.credits + result.credits,
             best,
             missions,
             recent,
             lastResult: result,
+            flags,
           },
         });
         return { newBest, unlockedMission };
@@ -147,13 +166,52 @@ export const useStore = create<StoreState>()(
         set({ settings: { ...st.settings, aircraftId: id } });
         return true;
       },
+      buyReticle: (id) => {
+        const st = get();
+        const item = RETICLES.find((r) => r.id === id);
+        if (!item) return false;
+        const prev = st.progress;
+        const owned = prev.ownedReticles ?? ["classic"];
+        if (owned.includes(id)) return false;
+        if (prev.credits < item.price) return false;
+        set({ progress: { ...prev, credits: prev.credits - item.price, ownedReticles: [...owned, id] } });
+        return true;
+      },
+      equipReticle: (id) => {
+        const st = get();
+        if (!(st.progress.ownedReticles ?? ["classic"]).includes(id)) return;
+        set({ progress: { ...st.progress, reticle: id } });
+      },
+      claimChallenge: (key, reward) => {
+        const st = get();
+        const prev = st.progress;
+        const claimed = prev.claimed ?? {};
+        if (claimed[key]) return false;
+        set({ progress: { ...prev, credits: prev.credits + reward, claimed: { ...claimed, [key]: true } } });
+        return true;
+      },
       resetProgress: () => set({ progress: { ...EMPTY_PROGRESS } }),
     }),
     {
       name: "pilotsight-v1",
-      version: 1,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({ settings: state.settings, progress: state.progress }),
+      migrate: (persisted) => {
+        const st = (persisted ?? {}) as { settings?: Settings; progress?: Partial<ProgressState> };
+        const p = st.progress ?? {};
+        return {
+          ...st,
+          progress: {
+            ...EMPTY_PROGRESS,
+            ...p,
+            ownedReticles: p.ownedReticles ?? ["classic"],
+            reticle: p.reticle ?? "classic",
+            claimed: p.claimed ?? {},
+            flags: p.flags ?? {},
+          },
+        } as never;
+      },
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
       },

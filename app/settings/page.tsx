@@ -48,7 +48,7 @@ export default function SettingsPage() {
           <option value="high">High</option>
         </select>
       ))}
-      {field("Auto fire", (
+      {field("Auto fire (gaze aim only, fires on a full lock)", (
         <input type="checkbox" checked={settings.autoFire} onChange={(e) => setSetting("autoFire", e.target.checked)} />
       ))}
       {field("Sound", (

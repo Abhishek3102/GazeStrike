@@ -11,6 +11,12 @@ type SfxName =
   | "hullHit"
   | "wave"
   | "warning"
+  | "paint"
+  | "release"
+  | "overdrive"
+  | "dodge"
+  | "special"
+  | "radio"
   | "ui";
 
 export class AudioManager {
@@ -123,7 +129,7 @@ export class AudioManager {
     src.stop(t0 + dur + 0.05);
   }
 
-  play(name: SfxName): void {
+  play(name: SfxName, param = 0): void {
     if (!this.enabled || !this.ctx) return;
     if (this.ctx.state === "suspended") void this.ctx.resume();
     switch (name) {
@@ -168,6 +174,36 @@ export class AudioManager {
       case "warning":
         this.tone(720, 720, 0.1, "square", 0.09);
         this.tone(560, 560, 0.1, "square", 0.09, 0.13);
+        break;
+      case "paint": {
+        // Rising note for each painted target (C major arpeggio).
+        const scale = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        const f = scale[Math.max(0, Math.min(scale.length - 1, param - 1))];
+        this.tone(f, f, 0.14, "triangle", 0.2);
+        break;
+      }
+      case "release": {
+        // Chord on release; bigger volley = fuller chord.
+        const base = [392, 493.88, 587.33, 783.99];
+        const n = Math.max(1, Math.min(4, param));
+        for (let i = 0; i < n; i++) this.tone(base[i], base[i] * 1.02, 0.36, "triangle", 0.16, i * 0.025);
+        this.noise(0.3, 0.2, 2600, 500);
+        break;
+      }
+      case "overdrive":
+        this.tone(180, 720, 0.5, "sawtooth", 0.14);
+        this.tone(90, 360, 0.5, "sine", 0.16, 0.04);
+        break;
+      case "dodge":
+        this.noise(0.22, 0.24, 2400, 300);
+        break;
+      case "special":
+        this.tone(330, 990, 0.28, "square", 0.12);
+        this.tone(990, 1480, 0.2, "sine", 0.12, 0.1);
+        break;
+      case "radio":
+        this.tone(1200, 1200, 0.05, "sine", 0.08);
+        this.tone(1500, 1500, 0.05, "sine", 0.06, 0.06);
         break;
       case "ui":
         this.tone(900, 1100, 0.05, "sine", 0.1);

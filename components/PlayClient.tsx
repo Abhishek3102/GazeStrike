@@ -3,20 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CAMPAIGN, ENVS, MODES, getAircraft, getMission, rankForXp } from "@/lib/engine/content";
+import { CAMPAIGN, ENVS, MODES, getAircraft, getCharacter, getMission, rankForXp } from "@/lib/engine/content";
 import { GameEngine } from "@/lib/engine/engine";
 import { FlatView } from "@/lib/engine/flatView";
-import type { EnvId, GameEvent, ModeId, RenderView, RunResult } from "@/lib/engine/types";
+import type { EnvId, GameEvent, ModeId, RenderView, RunResult, StoryChoiceView, UpgradeChoice } from "@/lib/engine/types";
 import { GazeAim } from "@/lib/gaze/runtime";
 import { loadCalibration } from "@/lib/gaze/storage";
 import { AudioManager } from "@/lib/game/audio";
 import { setSession } from "@/lib/game/session";
 import { useHydrated } from "@/lib/store/useHydrated";
-import { useStore } from "@/lib/store/useStore";
+import { bestKey, useStore } from "@/lib/store/useStore";
 
 type UiPhase = "preflight" | "running" | "paused";
 
-const VALID_MODES: ModeId[] = ["dogfight", "survival", "boss", "training", "campaign"];
+const VALID_MODES: ModeId[] = ["dogfight", "survival", "boss", "training", "campaign", "rush", "daily"];
 
 export default function PlayClient() {
   const router = useRouter();
@@ -40,6 +40,9 @@ export default function PlayClient() {
   const [hasCalibration, setHasCalibration] = useState(false);
   const [calibGrade, setCalibGrade] = useState<string>("");
   const [result, setResult] = useState<RunResult | null>(null);
+  const [prevBest, setPrevBest] = useState<number | null>(null);
+  const [draft, setDraft] = useState<UpgradeChoice[]>([]);
+  const [storyChoice, setStoryChoice] = useState<StoryChoiceView | null>(null);
   const [newBest, setNewBest] = useState(false);
   const [unlockedMission, setUnlockedMission] = useState<string | null>(null);
   const [showOver, setShowOver] = useState(false);
@@ -79,6 +82,23 @@ export default function PlayClient() {
     return CAMPAIGN[idx + 1] ?? null;
   }, [mode, missionId, result]);
 
+  const speak = useCallback((speaker: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const settings = useStore.getState().settings;
+    if (!settings.sound) return;
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      const id = getCharacter(speaker)?.id;
+      u.pitch = id === "jinx" ? 1.3 : id === "anchor" ? 0.8 : id === "nightjar" ? 0.5 : id === "moth" ? 1.4 : 1;
+      u.rate = id === "jinx" ? 1.12 : 1.0;
+      u.volume = Math.min(1, Math.max(0.1, settings.volume));
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch {
+      // Speech is optional; the radio text still shows.
+    }
+  }, []);
+
   const handleEvent = useCallback((e: GameEvent) => {
     const a = audioRef.current;
     if (!a) return;
@@ -107,14 +127,46 @@ export default function PlayClient() {
       case "warning":
         a.play("warning");
         break;
+      case "paint":
+        a.play("paint", e.count);
+        break;
+      case "release":
+        a.play("release", e.count);
+        break;
+      case "overdrive":
+        a.play("overdrive");
+        break;
+      case "dodge":
+        a.play("dodge");
+        break;
+      case "special":
+        a.play("special");
+        break;
+      case "radio":
+        a.play("radio");
+        if (e.speaker && e.text) speak(e.speaker, e.text);
+        break;
+      case "story":
+        a.play("wave");
+        break;
+      case "choice":
+        a.play("wave");
+        break;
+      case "upgrade":
+        a.play("wave");
+        break;
       default:
         break;
     }
-  }, []);
+  }, [speak]);
 
   const handleEnd = useCallback((r: RunResult) => {
+    const key = bestKey(r.mode, r.missionId);
+    const before = useStore.getState().progress.best[key] ?? 0;
+    setPrevBest(before);
     const summary = useStore.getState().saveRun(r);
     setResult(r);
+    setDraft([]);
     setNewBest(summary.newBest);
     setUnlockedMission(summary.unlockedMission);
     if (overTimer.current) window.clearTimeout(overTimer.current);
@@ -152,7 +204,15 @@ export default function PlayClient() {
       }
       viewRef.current = null;
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
     setSession(null);
+    setStoryChoice(null);
     engineRef.current = null;
   }, []);
 
@@ -166,15 +226,19 @@ export default function PlayClient() {
       setResult(null);
       setNewBest(false);
       setUnlockedMission(null);
+      setDraft([]);
+      setStoryChoice(null);
+      setPrevBest(null);
 
       const settings = useStore.getState().settings;
       const aircraft = getAircraft(settings.aircraftId);
+      const calib = loadCalibration();
       aimRef.current = choice;
 
       const engine = new GameEngine({
         mode,
         missionId,
-env: envId as EnvId | undefined,
+        env: envId as EnvId | undefined,
         settings: {
           aircraftId: aircraft.id,
           autoFire: settings.autoFire,
@@ -182,6 +246,7 @@ env: envId as EnvId | undefined,
           quality: settings.quality,
           swayAllowed: settings.cameraSway && !settings.reducedMotion,
           difficulty: 1,
+          calibErrorPx: calib?.quality.meanError ?? 0,
         },
         screenW: window.innerWidth,
         screenH: window.innerHeight,
@@ -194,9 +259,20 @@ env: envId as EnvId | undefined,
       let view: RenderView;
       try {
         const mod = await import("@/lib/three/ThreeView");
-        const canvas = threeCanvasRef.current;
-        const glOk = !!canvas && mod.webglAvailable() && !!canvas.getContext("webgl2");
-        if (glOk && canvas) {
+        let canvas = threeCanvasRef.current;
+        // If the canvas lost its WebGL context, swap it for a fresh canvas.
+        if (canvas) {
+          const old = canvas.getContext("webgl2");
+          if (old && old.isContextLost()) {
+            const fresh = document.createElement("canvas");
+            fresh.className = canvas.className;
+            fresh.setAttribute("aria-label", canvas.getAttribute("aria-label") ?? "3D game view");
+            canvas.replaceWith(fresh);
+            threeCanvasRef.current = fresh;
+            canvas = fresh;
+          }
+        }
+        if (canvas && mod.webglAvailable()) {
           view = new mod.ThreeView(canvas, engine.state, settings.quality);
         } else {
           view = new FlatView();
@@ -252,11 +328,16 @@ env: envId as EnvId | undefined,
           view,
           colorblind: settings.colorblind,
           autoFire: settings.autoFire,
+          reticle: useStore.getState().progress.reticle ?? "classic",
           onPause: () => {
             const e = engineRef.current;
             if (!e || e.state.phase !== "playing") return;
             e.pause();
             setUi("paused");
+          },
+          onRecenter: () => {
+            const ok = gazeRef.current?.recenter() ?? false;
+            setToast(ok ? "Recentered on your view." : "Recenter needs a valid gaze frame. Face the camera and try again.");
           },
         });
 
@@ -321,10 +402,12 @@ env: envId as EnvId | undefined,
     setUi("preflight");
     setResult(null);
     setShowOver(false);
+    setDraft([]);
     void startGame(choice);
   }, [startGame, teardown]);
 
   // Escape / P also pause via the Phaser scene -> session.onPause; this covers when a DOM element has focus.
+  // Enter retries from the game-over card.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "p") {
@@ -333,11 +416,44 @@ env: envId as EnvId | undefined,
           e.preventDefault();
           pauseGame();
         }
+      } else if (e.key === "Enter" && showOver && result) {
+        e.preventDefault();
+        restartGame();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pauseGame]);
+  }, [pauseGame, showOver, result, restartGame]);
+
+  // Right click releases missiles in game: keep the browser menu away from /play.
+  useEffect(() => {
+    const onCtx = (e: MouseEvent) => {
+      if (engineRef.current) e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onCtx);
+    return () => window.removeEventListener("contextmenu", onCtx);
+  }, []);
+
+  // Mirror survival upgrade cards and story choices from the engine into React (poll at 8 Hz).
+  useEffect(() => {
+    if (ui !== "running") return;
+    const id = window.setInterval(() => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const ch = eng.state.upgradeChoices;
+      setDraft((prev) => {
+        if (prev.length === ch.length && (prev.length === 0 || prev[0].id === ch[0].id)) return prev;
+        return [...ch];
+      });
+      const sc = eng.state.story?.choice ?? null;
+      setStoryChoice((prev) => {
+        if (prev === sc) return prev;
+        if (prev && sc && prev.prompt === sc.prompt) return prev;
+        return sc;
+      });
+    }, 120);
+    return () => window.clearInterval(id);
+  }, [ui]);
 
   // Hidden tab pauses the game.
   useEffect(() => {
@@ -396,11 +512,69 @@ env: envId as EnvId | undefined,
           <button className="pause-btn" aria-label="Pause game" onClick={pauseGame}>
             II
           </button>
-          {(mode === "dogfight" || mode === "survival") && !showOver && (
-            <button className="btn btn-ghost btn-sm end-btn" onClick={() => engineRef.current?.requestEnd()}>
-              End Sortie
-            </button>
-          )}
+        </div>
+      )}
+
+      {/* Story choice: save Jinx or save the ferry (keys 1 / 2 work too). */}
+      {ui === "running" && storyChoice && (
+        <div className="overlay" style={{ zIndex: 45 }}>
+          <div className="overlay-card">
+            <div className="eyebrow">Glass Harbour · The Choice</div>
+            <h2>Only one is in reach</h2>
+            <p>{storyChoice.prompt}</p>
+            <div className="choice-grid">
+              {storyChoice.options.map((opt, i) => (
+                <button
+                  key={opt.id}
+                  className="choice"
+                  onClick={() => {
+                    engineRef.current?.chooseStoryChoice(i);
+                    setStoryChoice(null);
+                  }}
+                >
+                  <strong>
+                    [{i + 1}] {opt.label}
+                  </strong>
+                  <span>{opt.desc}</span>
+                </button>
+              ))}
+            </div>
+            <p className="mono" style={{ fontSize: 11, marginBottom: 0 }}>
+              Click a card or press 1 / 2. This choice is remembered on your carrier.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Survival upgrade draft: pick one card (click or keys 1 / 2 / 3). */}
+      {ui === "running" && draft.length > 0 && (
+        <div className="overlay" style={{ zIndex: 40 }}>
+          <div className="overlay-card">
+            <div className="eyebrow">Wave {engineRef.current?.state.upgradeWave ?? 0} clear · choose one upgrade</div>
+            <h2>Pick a card, pilot</h2>
+            <div className="grid grid-3" style={{ gap: 12, margin: "14px 0" }}>
+              {draft.map((c, i) => (
+                <button
+                  key={c.id}
+                  className="panel-flat"
+                  style={{ textAlign: "left", cursor: "pointer" }}
+                  onClick={() => {
+                    engineRef.current?.chooseUpgrade(i);
+                    setDraft([]);
+                  }}
+                >
+                  <div className="mono" style={{ fontSize: 10, color: "var(--yellow)", letterSpacing: "0.14em" }}>
+                    [{i + 1}]
+                  </div>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--cyan)" }}>{c.title}</div>
+                  <div className="mono muted" style={{ fontSize: 12, marginTop: 6 }}>{c.desc}</div>
+                </button>
+              ))}
+            </div>
+            <p className="mono" style={{ fontSize: 11, marginBottom: 0 }}>
+              Click a card or press 1 / 2 / 3. The fight pauses while you choose.
+            </p>
+          </div>
         </div>
       )}
 
@@ -449,8 +623,32 @@ env: envId as EnvId | undefined,
             </div>
             <div className="kv">
               <span>Controls</span>
-              <b>Space / Click = Fire · Esc / P = Pause</b>
+              <b>WASD = Fly · Shift = Boost · V = Chase / Cockpit · Space / Click = Fire · E / Right click = Release missiles · A / D = Roll dodge · Q = Overdrive · F = Special · R = Recenter · Esc / P = Pause</b>
             </div>
+
+            {mission?.story && (
+              <div className="story-brief">
+                <div className="eyebrow" style={{ marginBottom: 2 }}>Suit up · Hangar deck</div>
+                {[
+                  { id: "moth", line: "Suit up, Kestrel. Nine lights in the visor. If your eyes move, the jet listens." },
+                  { id: "jinx", line: "I'll be on your wing. Try to keep up." },
+                  { id: "anchor", line: "The Choir swarm is over Glass Harbour. Launch and find the bomb drone in the convoy." },
+                ].map((d) => {
+                  const c = getCharacter(d.id);
+                  return (
+                    <div className="dialogue-row" key={d.id}>
+                      {c && <img src={c.portrait} alt={c.name} className="portrait" style={{ borderColor: c.color }} />}
+                      <div>
+                        <div className="mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: c?.color ?? "var(--cyan)" }}>
+                          {c?.name.toUpperCase()} · {c?.role.toUpperCase()}
+                        </div>
+                        <div style={{ fontSize: 15, color: "var(--text)" }}>{d.line}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="choice-grid">
               <button
@@ -472,7 +670,7 @@ env: envId as EnvId | undefined,
                 onClick={() => setAimChoice("mouse")}
               >
                 <strong>Mouse aim · simulated gaze</strong>
-                <span>Move the pointer to aim. Same lock system, no camera needed.</span>
+                <span>Move the pointer to aim. Hover to paint targets, hold for a lock, click to fire. No camera needed.</span>
               </button>
             </div>
 
@@ -518,6 +716,17 @@ env: envId as EnvId | undefined,
               <button className="btn btn-ghost" onClick={restartGame}>
                 Restart
               </button>
+              {(mode === "dogfight" || mode === "survival" || mode === "rush" || mode === "daily") && (
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    engineRef.current?.requestEnd();
+                    resumeGame();
+                  }}
+                >
+                  End Sortie
+                </button>
+              )}
               <Link href={calibrateHref} className="btn btn-ghost">
                 Recalibrate
               </Link>
@@ -560,6 +769,11 @@ env: envId as EnvId | undefined,
                 {result.stars > 0 && <div className="stars" style={{ fontSize: 20 }}>{"★".repeat(result.stars)}{"☆".repeat(3 - result.stars)}</div>}
               </div>
             </div>
+            {!newBest && prevBest !== null && prevBest > 0 && (
+              <p className="mono" style={{ color: "var(--yellow)", fontSize: 12, marginTop: 0, marginBottom: 10 }}>
+                {Math.max(0, prevBest - result.score).toLocaleString()} points from your best ({prevBest.toLocaleString()})
+              </p>
+            )}
             <div className="grid grid-4" style={{ gap: 10 }}>
               <div className="panel-flat">
                 <div className="k mono muted" style={{ fontSize: 10 }}>ACCURACY</div>
@@ -578,6 +792,18 @@ env: envId as EnvId | undefined,
                 <b className="mono">{result.time.toFixed(0)}s</b>
               </div>
             </div>
+            {result.debrief && result.debrief.length > 0 && (
+              <div className="debrief" style={{ marginTop: 12 }}>
+                <div className="mono" style={{ fontSize: 10, letterSpacing: "0.14em", color: "var(--cyan)", marginBottom: 4 }}>
+                  DEBRIEF · HANGAR DECK
+                </div>
+                {result.debrief.map((line, i) => (
+                  <p key={i} className="mono" style={{ fontSize: 12, color: "var(--yellow)", margin: "4px 0" }}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            )}
             {unlockedMission && (
               <p className="mono" style={{ color: "var(--green)", fontSize: 12, marginTop: 12, marginBottom: 0 }}>
                 NEXT MISSION UNLOCKED: {getMission(unlockedMission)?.name.toUpperCase()}
@@ -588,7 +814,7 @@ env: envId as EnvId | undefined,
                 View Full Results
               </Link>
               <button className="btn btn-ghost" onClick={restartGame}>
-                Retry
+                Retry (Enter)
               </button>
               {nextMission && (
                 <Link href={`/play?mode=campaign&mission=${nextMission.id}`} className="btn btn-orange">

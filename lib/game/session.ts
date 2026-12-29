@@ -6,7 +6,10 @@ export interface SceneSession {
   view: RenderView | null;
   colorblind: boolean;
   autoFire: boolean;
+  /** reticle skin id from the Quartermaster shop */
+  reticle: string;
   onPause: () => void;
+  onRecenter: () => void;
 }
 
 let current: SceneSession | null = null;

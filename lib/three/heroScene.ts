@@ -199,7 +199,7 @@ export function startHero3D(canvas: HTMLCanvasElement, container: HTMLElement): 
     });
     glowTex.dispose();
     renderer.dispose();
-    renderer.forceContextLoss();
+    // Do not force a context loss: React may reuse this canvas on remount.
   };
 }
 

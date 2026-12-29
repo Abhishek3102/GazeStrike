@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/missions", label: "Missions" },
   { href: "/hangar", label: "Hangar" },
+  { href: "/crew", label: "Crew" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/calibration", label: "Calibrate" },
   { href: "/settings", label: "Settings" },

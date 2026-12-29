@@ -35,6 +35,8 @@ export class GazeAim {
     fps: 0,
   };
   private lastAccepted: { x: number; y: number; t: number } | null = null;
+  private offsetX = 0;
+  private offsetY = 0;
 
   constructor(model: CalibrationModel, smoothing: Smoothing) {
     this.model = model;
@@ -59,6 +61,21 @@ export class GazeAim {
 
   getConfidence(): number {
     return this.reading.confidence;
+  }
+
+  /**
+   * Quick recenter (R): move the current gaze point to the screen center.
+   * The shift is limited to 15% of the screen so it cannot run away.
+   */
+  recenter(): boolean {
+    if (typeof window === "undefined" || !this.reading.valid) return false;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const limX = vw * 0.15;
+    const limY = vh * 0.15;
+    this.offsetX = Math.max(-limX, Math.min(limX, this.offsetX + vw / 2 - this.reading.x));
+    this.offsetY = Math.max(-limY, Math.min(limY, this.offsetY + vh / 2 - this.reading.y));
+    return true;
   }
 
   private onSample = (sample: GazeSample): void => {
@@ -99,8 +116,8 @@ export class GazeAim {
 
     const sx = rawX * (vw / this.model.screenW);
     const sy = rawY * (vh / this.model.screenH);
-    const x = this.fx.filter(sx, t);
-    const y = this.fy.filter(sy, t);
+    const x = this.fx.filter(sx, t) - this.offsetX;
+    const y = this.fy.filter(sy, t) - this.offsetY;
     this.reading = {
       x: Math.max(0, Math.min(vw, x)),
       y: Math.max(0, Math.min(vh, y)),

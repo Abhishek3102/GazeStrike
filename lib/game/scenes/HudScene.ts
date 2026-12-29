@@ -2,6 +2,7 @@
 
 import * as Phaser from "phaser";
 import { acquisitionRadius } from "@/lib/engine/ai";
+import { CHARACTERS, getCharacter } from "@/lib/engine/content";
 import type { GameEngine } from "@/lib/engine/engine";
 import { lockStateLabel } from "@/lib/engine/lock";
 import { getSession } from "../session";
@@ -51,10 +52,25 @@ export class HudScene extends Phaser.Scene {
   private targetSub!: Phaser.GameObjects.Text;
   private trainLabel!: Phaser.GameObjects.Text;
   private modeTag!: Phaser.GameObjects.Text;
+  private radioName!: Phaser.GameObjects.Text;
+  private radioText!: Phaser.GameObjects.Text;
+  private radioPortrait!: Phaser.GameObjects.Image;
+  private radioFrame!: Phaser.GameObjects.Graphics;
+  private storyTitle!: Phaser.GameObjects.Text;
+  private storySub!: Phaser.GameObjects.Text;
+  private storyLabels: Phaser.GameObjects.Text[] = [];
+  private statusText!: Phaser.GameObjects.Text;
+  private paintText!: Phaser.GameObjects.Text;
   private popupTexts: Phaser.GameObjects.Text[] = [];
 
   constructor() {
     super({ key: "Hud" });
+  }
+
+  preload(): void {
+    for (const c of CHARACTERS) {
+      this.load.image(`portrait-${c.id}`, c.portrait);
+    }
   }
 
   private makeText(size: number, color: number, family: string = MONO, bold = false): Phaser.GameObjects.Text {
@@ -96,9 +112,25 @@ export class HudScene extends Phaser.Scene {
     this.targetSub = this.makeText(11, pal.yellow, MONO).setOrigin(0.5, 0);
     this.trainLabel = this.makeText(13, pal.white, DISPLAY, true).setOrigin(0.5, 0);
     this.modeTag = this.makeText(11, pal.muted, MONO).setOrigin(1, 0);
+    this.radioName = this.makeText(11, pal.yellow, MONO, true);
+    this.radioText = this.makeText(14, pal.white, DISPLAY, true);
+    this.radioText.setWordWrapWidth(262);
+    this.radioFrame = this.add.graphics().setDepth(8);
+    this.radioPortrait = this.add.image(0, 0, "portrait-anchor").setDepth(10).setVisible(false);
+    this.radioPortrait.setDisplaySize(68, 68);
+    this.storyTitle = this.makeText(38, pal.white, DISPLAY, true).setOrigin(0.5, 0.5).setVisible(false);
+    this.storySub = this.makeText(13, pal.cyan, MONO, true).setOrigin(0.5, 0.5).setVisible(false);
+    this.statusText = this.makeText(12, pal.cyan, MONO, true).setOrigin(0.5, 0);
+    this.paintText = this.makeText(13, pal.yellow, DISPLAY, true).setOrigin(0.5, 0);
+    this.radioName.setVisible(false);
+    this.radioText.setVisible(false);
+    this.paintText.setVisible(false);
 
     for (let i = 0; i < 12; i++) {
       this.popupTexts.push(this.makeText(16, pal.green, MONO, true).setOrigin(0.5, 0.5).setVisible(false));
+    }
+    for (let i = 0; i < 8; i++) {
+      this.storyLabels.push(this.makeText(12, pal.white, MONO, true).setOrigin(0.5, 0).setVisible(false));
     }
     this.targetLabel.setVisible(false);
     this.targetSub.setVisible(false);
@@ -128,6 +160,15 @@ export class HudScene extends Phaser.Scene {
     const session = getSession();
 
     g.clear();
+
+    // ------------------------------------------------ light frame overlay
+    // Subtle vignette only. The cockpit interior is now a real 3D model (press V).
+    g.lineStyle(1, pal.cyan, 0.1);
+    g.strokeRect(6, 6, W - 12, H - 12);
+    if (s.story?.quiet) {
+      g.fillStyle(0x02040a, 0.3);
+      g.fillRect(0, 0, W, H);
+    }
 
     // ---------------------------------------------------------- edge warnings
     if (s.hitFlash > 0.02) {
@@ -206,7 +247,7 @@ export class HudScene extends Phaser.Scene {
       const locked = lock.state === "LOCKED";
       const holding = !locked && lock.progress >= 1;
       const col = locked ? pal.cyan : pal.yellow;
-      const rr = acquisitionRadius(cand);
+      const rr = acquisitionRadius(cand, s.radiusScale);
       const jitter = s.jammerLevel * 3;
       const cx = cand.screen.x + Math.sin(t * 37 + cand.id) * jitter;
       const cy = cand.screen.y + Math.cos(t * 31 + cand.id * 2) * jitter;
@@ -258,21 +299,162 @@ export class HudScene extends Phaser.Scene {
       this.targetSub.setVisible(false);
     }
 
+    // -------------------------------------------- paint markers + dwell progress
+    for (const e of s.enemies) {
+      if (!e.alive) continue;
+      const pr = acquisitionRadius(e, s.radiusScale);
+      if (e.painted) {
+        const px = e.screen.x;
+        const py = e.screen.y;
+        const box = Math.max(10, pr * 0.26);
+        g.lineStyle(2, pal.yellow, 0.9);
+        g.strokeRect(px - box, py - box, box * 2, box * 2);
+        g.fillStyle(pal.yellow, 0.9);
+        g.fillTriangle(px, py - box - 8, px - 6, py - box - 18, px + 6, py - box - 18);
+      } else if (e.paint > 0.02) {
+        g.lineStyle(3, pal.yellow, 0.85);
+        g.beginPath();
+        g.arc(e.screen.x, e.screen.y, pr + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(e.paint, 0, 1), false);
+        g.strokePath();
+      }
+    }
+
+    // ------------------------------------------------------------ story layer
+    let storyLabelIdx = 0;
+    const story = s.story;
+    if (story) {
+      for (const sc of story.scans) {
+        if (!sc.visible) continue;
+        const col = sc.done ? pal.green : pal.cyan;
+        g.lineStyle(2, col, 0.45);
+        g.strokeCircle(sc.x, sc.y, sc.radius + 8);
+        if (!sc.done) {
+          g.lineStyle(3, pal.yellow, 0.95);
+          g.beginPath();
+          g.arc(sc.x, sc.y, sc.radius + 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(sc.progress, 0, 1), false);
+          g.strokePath();
+        }
+        const lt = this.storyLabels[storyLabelIdx++];
+        if (lt) {
+          this.set(lt, sc.done ? `${sc.name} · SCANNED` : `${sc.name} · ${Math.round(sc.progress * 100)}%`, col);
+          lt.setPosition(sc.x, sc.y + sc.radius + 16).setVisible(true);
+        }
+      }
+      for (const b of story.breakers) {
+        const col = b.done ? pal.green : pal.yellow;
+        g.fillStyle(pal.dark, 0.55);
+        g.fillCircle(b.x, b.y, b.radius);
+        g.lineStyle(2, col, 0.55);
+        g.strokeCircle(b.x, b.y, b.radius);
+        g.lineStyle(3, b.done ? pal.green : pal.yellow, 0.95);
+        g.beginPath();
+        g.arc(b.x, b.y, b.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(b.done ? 1 : b.progress, 0, 1), false);
+        g.strokePath();
+        // breaker glyph
+        g.lineStyle(2, col, 0.9);
+        g.strokeRect(b.x - 12, b.y - 16, 24, 32);
+        g.lineBetween(b.x, b.y - 10, b.x - 5, b.y);
+        g.lineBetween(b.x - 5, b.y, b.x + 5, b.y + 3);
+        g.lineBetween(b.x + 5, b.y + 3, b.x, b.y + 11);
+        if (!b.done) {
+          for (let k = 0; k < 3; k++) {
+            const a = t * 9 + k * 2.1;
+            g.lineStyle(1, pal.orange, 0.6 + 0.4 * Math.sin(t * 22 + k));
+            g.lineBetween(b.x + Math.cos(a) * 16, b.y + Math.sin(a) * 16, b.x + Math.cos(a) * 28, b.y + Math.sin(a) * 28);
+          }
+        }
+        const lt = this.storyLabels[storyLabelIdx++];
+        if (lt) {
+          this.set(lt, b.done ? `${b.label} · RESET` : `${b.label} · ${Math.round(b.progress * 100)}%`, col);
+          lt.setPosition(b.x, b.y + b.radius + 12).setVisible(true);
+        }
+      }
+      // cinematic title banner at the start of each beat
+      if (story.bannerAge < 3.8) {
+        const a = clamp(story.bannerAge / 0.25, 0, 1) * clamp((3.8 - story.bannerAge) / 0.7, 0, 1);
+        g.fillStyle(pal.dark, 0.42 * a);
+        g.fillRect(W / 2 - 250, H * 0.24, 500, 86);
+        g.fillStyle(pal.cyan, 0.85 * a);
+        g.fillRect(W / 2 - 60, H * 0.24 + 78, 120, 2);
+        this.set(this.storyTitle, story.title.toUpperCase(), pal.white);
+        this.storyTitle.setPosition(W / 2, H * 0.24 + 32).setAlpha(a).setVisible(true);
+        this.set(this.storySub, `${story.chapter} · ${story.index + 1}/${story.total} · ${story.subtitle.toUpperCase()}`, pal.cyan);
+        this.storySub.setPosition(W / 2, H * 0.24 + 62).setAlpha(a).setVisible(true);
+      } else {
+        this.storyTitle.setVisible(false);
+        this.storySub.setVisible(false);
+      }
+    } else {
+      if (this.storyTitle.visible) this.storyTitle.setVisible(false);
+      if (this.storySub.visible) this.storySub.setVisible(false);
+    }
+    for (let i = storyLabelIdx; i < this.storyLabels.length; i++) {
+      if (this.storyLabels[i].visible) this.storyLabels[i].setVisible(false);
+    }
+
     // ----------------------------------------------------------------- reticle
     const ax = s.aim.x;
     const ay = s.aim.y;
     const valid = s.aim.valid;
-    const stCol = lock.state === "LOCKED" ? pal.cyan : lock.state === "ACQUIRING" ? pal.yellow : lock.state === "LOST" ? pal.red : pal.green;
+    // The aiming circle stays yellow on screen at all times.
+    const stCol = pal.yellow;
     const pulseR = lock.state === "LOCKED" ? Math.sin(t * 9) * 1.5 : 0;
     const r = 15 + pulseR;
+    const skin = session?.reticle ?? "classic";
+    const heatNear = s.overheating ? (Math.sin(t * 18) > 0 ? pal.red : pal.orange) : s.heat > 0.7 ? pal.orange : pal.yellow;
     g.lineStyle(2, stCol, valid ? 0.95 : 0.5);
-    g.strokeCircle(ax, ay, r);
-    g.lineBetween(ax - r - 9, ay, ax - r + 2, ay);
-    g.lineBetween(ax + r - 2, ay, ax + r + 9, ay);
-    g.lineBetween(ax, ay - r - 9, ax, ay - r + 2);
-    g.lineBetween(ax, ay + r - 2, ax, ay + r + 9);
-    g.fillStyle(stCol, valid ? 1 : 0.5);
-    g.fillCircle(ax, ay, 2.2);
+    if (skin === "halo") {
+      g.strokeCircle(ax, ay, r);
+      g.lineStyle(1, stCol, 0.5);
+      g.strokeCircle(ax, ay, r + 6);
+      g.fillStyle(stCol, valid ? 1 : 0.5);
+      g.fillCircle(ax, ay, 2.2);
+    } else if (skin === "diamond") {
+      const d = r + 2;
+      g.strokePoints([{ x: ax, y: ay - d }, { x: ax + d, y: ay }, { x: ax, y: ay + d }, { x: ax - d, y: ay }], true);
+      g.fillStyle(stCol, valid ? 1 : 0.5);
+      g.fillCircle(ax, ay, 2.2);
+    } else if (skin === "cross") {
+      g.lineBetween(ax - r - 6, ay, ax - 5, ay);
+      g.lineBetween(ax + 5, ay, ax + r + 6, ay);
+      g.lineBetween(ax, ay - r - 6, ax, ay - 5);
+      g.lineBetween(ax, ay + 5, ax, ay + r + 6);
+      g.strokeCircle(ax, ay, 5);
+      g.fillStyle(stCol, valid ? 1 : 0.5);
+      g.fillCircle(ax, ay, 2);
+    } else {
+      g.strokeCircle(ax, ay, r);
+      g.lineBetween(ax - r - 9, ay, ax - r + 2, ay);
+      g.lineBetween(ax + r - 2, ay, ax + r + 9, ay);
+      g.lineBetween(ax, ay - r - 9, ax, ay - r + 2);
+      g.lineBetween(ax, ay + r - 2, ax, ay + r + 9);
+      g.fillStyle(stCol, valid ? 1 : 0.5);
+      g.fillCircle(ax, ay, 2.2);
+    }
+    // Heat arc near the aim point: eyes stay on the target.
+    if (s.heat > 0.02) {
+      g.lineStyle(3, heatNear, 0.85);
+      g.beginPath();
+      g.arc(ax, ay, r + 13, Math.PI / 2, Math.PI / 2 + Math.PI * clamp(s.heat, 0, 1), false);
+      g.strokePath();
+    }
+    // Overdrive ring around the reticle.
+    if (s.overdriveTimer > 0) {
+      g.lineStyle(2, pal.purple, 0.55 + 0.35 * Math.sin(t * 10));
+      g.strokeCircle(ax, ay, r + 20);
+    } else if (s.overdrive >= 1) {
+      g.lineStyle(2, pal.purple, 0.8);
+      g.strokeCircle(ax, ay, r + 20);
+    }
+    // Paint release hint under the reticle.
+    const paintedNow = s.enemies.filter((e) => e.alive && e.painted).length;
+    if (paintedNow > 0 && s.mode !== "training") {
+      const volley = paintedNow >= 4 ? 8 : paintedNow >= 3 ? 4 : paintedNow >= 2 ? 2 : 1;
+      this.set(this.paintText, `PAINT ${paintedNow}/${s.paintSlots} — E / RIGHT CLICK RELEASE  x${volley}`, pal.yellow);
+      this.paintText.setPosition(ax, ay + 30).setVisible(true);
+    } else if (this.paintText.visible) {
+      this.paintText.setVisible(false);
+    }
 
     if (lock.pulse > 0.01) {
       g.lineStyle(2, pal.cyan, lock.pulse);
@@ -333,6 +515,10 @@ export class HudScene extends Phaser.Scene {
     }
     if (s.mode === "training" && s.training) sub = `DRILL ${Math.min(s.training.index + 1, s.training.total)}/${s.training.total}`;
     if (s.intermission > 0) sub = `${sub}   NEXT WAVE ${s.intermission.toFixed(1)}s`;
+    if (s.story && s.story.timer > 0) {
+      const ts = `T-${Math.ceil(s.story.timer)}s`;
+      sub = sub ? `${sub}   ${ts}` : ts;
+    }
     this.set(this.subText, sub, s.timeLimit > 0 && s.timeLeft <= 10 ? pal.red : pal.yellow);
     this.subText.setPosition(W / 2, 43);
 
@@ -390,7 +576,8 @@ export class HudScene extends Phaser.Scene {
     this.set(this.confReason, s.aim.source === "gaze" && !valid ? s.aim.reason : "", pal.yellow);
     this.confReason.setPosition(W - m - 46, chipY + chipH + 4);
 
-    const tag = s.viewMode === "2d" ? "2D FALLBACK MODE" : s.aim.source === "mouse" ? "SIMULATED GAZE" : "";
+    let tag = s.viewMode === "2d" ? "2D FALLBACK MODE" : s.aim.source === "mouse" ? "SIMULATED GAZE" : "";
+    if (s.story) tag = `GLASS HARBOUR ${s.story.index + 1}/${s.story.total}${tag ? ` · ${tag}` : ""}`;
     this.set(this.modeTag, tag, pal.muted);
     this.modeTag.setPosition(W - m - 46, chipY + chipH + (s.aim.source === "gaze" && !valid ? 20 : 4));
 
@@ -428,7 +615,7 @@ export class HudScene extends Phaser.Scene {
     this.heatText.setPosition(m, baseY - 21);
 
     // --------------------------------------------- bottom-center: fire prompt
-    let prompt = "HOLD YOUR GAZE ON A TARGET";
+    let prompt = s.aim.source === "mouse" ? "AIM AT A TARGET AND CLICK / SPACE TO FIRE" : "LOOK AT A TARGET AND FIRE";
     let promptCol = pal.muted;
     if (s.overheating) {
       prompt = "WEAPON OVERHEAT — COOLING";
@@ -446,10 +633,90 @@ export class HudScene extends Phaser.Scene {
       prompt = "LOOK AT THE RING AND HOLD";
       promptCol = pal.cyan;
     }
+    if (s.story && lock.state === "TRACKING" && !s.overheating) {
+      const st = s.story;
+      if (st.choice) {
+        prompt = "MAKE YOUR CHOICE — 1 SAVE JINX  ·  2 SAVE THE FERRY";
+        promptCol = pal.yellow;
+      } else if (st.beatId === "scan") {
+        prompt = "HOLD YOUR AIM ON EACH CONVOY SHIP TO SCAN IT";
+        promptCol = pal.cyan;
+      } else if (st.beatId === "crash") {
+        prompt = "HOLD YOUR GAZE ON EACH BREAKER TO RESET IT";
+        promptCol = pal.yellow;
+      } else if (st.beatId === "launch") {
+        prompt = "LAUNCHING — GET READY";
+        promptCol = pal.cyan;
+      } else if (st.beatId === "formation") {
+        prompt = "WASD FLY · SHIFT BOOST · V SWAP VIEW";
+        promptCol = pal.cyan;
+      } else if (st.beatId === "nightjar") {
+        prompt = "HOLD YOUR COURSE";
+        promptCol = pal.muted;
+      }
+    }
+    // Missiles, aircraft special and overdrive row.
+    if (s.mode !== "training") {
+      const pips = "●".repeat(Math.max(0, s.missiles)) + "○".repeat(Math.max(0, s.maxMissiles - s.missiles));
+      const spTxt = s.specialCooldown <= 0 ? "READY" : `${Math.ceil(s.specialCooldown)}s`;
+      const odTxt = s.overdriveTimer > 0 ? `ACTIVE ${s.overdriveTimer.toFixed(1)}s` : s.overdrive >= 1 ? "READY [Q]" : `${Math.round(s.overdrive * 100)}%`;
+      this.set(
+        this.statusText,
+        `MISSILES ${pips}   ${s.specialName.toUpperCase()} [F] ${spTxt}   OVERDRIVE [Q] ${odTxt}`,
+        s.overdriveTimer > 0 ? pal.purple : pal.cyan
+      );
+      this.statusText.setPosition(W / 2, H - m - 54).setVisible(true);
+    } else {
+      this.statusText.setVisible(false);
+    }
+
+    // Radio / comms box: top-right corner, with the speaker's face.
+    this.radioFrame.clear();
+    if (s.radio) {
+      const rr = s.radio;
+      const alpha = Math.min(1, rr.age / 0.2) * Math.min(1, (rr.life - rr.age) / 0.4);
+      const rw = 372;
+      const rh = 88;
+      const rx = W - m - rw;
+      const ry = 100;
+      const chr = getCharacter(rr.speaker);
+      g.fillStyle(pal.dark, 0.68 * alpha);
+      g.fillRect(rx, ry, rw, rh);
+      g.fillStyle(chr ? parseInt(chr.color.slice(1), 16) : pal.yellow, 0.9 * alpha);
+      g.fillRect(rx, ry, 3, rh);
+      this.radioFrame.lineStyle(1, pal.cyan, 0.3 * alpha);
+      this.radioFrame.strokeRect(rx, ry, rw, rh);
+      const key = chr ? `portrait-${chr.id}` : "";
+      if (key && this.textures.exists(key)) {
+        this.radioPortrait.setTexture(key);
+        this.radioPortrait.setDisplaySize(68, 68);
+        this.radioPortrait.setPosition(rx + 44, ry + rh / 2).setAlpha(alpha).setVisible(true);
+        this.radioFrame.lineStyle(1, pal.cyan, 0.5 * alpha);
+        this.radioFrame.strokeRect(rx + 10, ry + 10, 68, 68);
+      } else if (this.radioPortrait.visible) {
+        this.radioPortrait.setVisible(false);
+      }
+      this.set(this.radioName, `${rr.speaker.toUpperCase()} // COMMS`, pal.yellow);
+      this.radioName.setPosition(rx + 90, ry + 10).setAlpha(alpha).setVisible(true);
+      this.set(this.radioText, rr.text, pal.white);
+      this.radioText.setPosition(rx + 90, ry + 28).setAlpha(alpha).setVisible(true);
+    } else {
+      if (this.radioName.visible) {
+        this.radioName.setVisible(false);
+        this.radioText.setVisible(false);
+      }
+      if (this.radioPortrait.visible) this.radioPortrait.setVisible(false);
+    }
+
     const promptAlpha = lock.state === "LOCKED" ? 0.75 + 0.25 * Math.sin(t * 9) : 1;
     this.set(this.weaponText, prompt, promptCol);
     this.weaponText.setPosition(W / 2, H - m - 32).setAlpha(promptAlpha);
-    this.set(this.autoText, session?.autoFire ? "AUTO-FIRE ON — LOCK STILL REQUIRED" : "MANUAL FIRE", pal.muted);
+    const autoOn = !!session?.autoFire && s.aim.source === "gaze";
+    this.set(
+      this.autoText,
+      `${autoOn ? "AUTO-FIRE ON" : s.aim.source === "mouse" ? "MANUAL FIRE — CLICK / SPACE" : "MANUAL FIRE"} · ${s.flight.view === "cockpit" ? "COCKPIT" : "CHASE"} · WASD FLY · SHIFT BOOST · V VIEW`,
+      pal.muted
+    );
     this.autoText.setPosition(W / 2, H - m - 10);
 
     // ------------------------------------------ bottom-right: radar + tapes

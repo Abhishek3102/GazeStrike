@@ -1,17 +1,17 @@
 import { ENEMIES, TAN_HALF_FOV } from "./content";
 import type { Enemy, EnemyType, GameState, Vec3 } from "./types";
 
-function rand(min: number, max: number) {
-  return min + Math.random() * (max - min);
+function rand(r: () => number, min: number, max: number) {
+  return min + r() * (max - min);
 }
 
-function pickSign() {
-  return Math.random() < 0.5 ? -1 : 1;
+function pickSign(r: () => number) {
+  return r() < 0.5 ? -1 : 1;
 }
 
-/** Pixel radius in which the gaze acquires this target. */
-export function acquisitionRadius(e: Enemy): number {
-  return Math.max(30, e.screen.radius * 2.0 + 18);
+/** Pixel radius in which the aim acquires this target. Grows with calibration error. */
+export function acquisitionRadius(e: Enemy, radiusScale = 1): number {
+  return Math.max(30, (e.screen.radius * 2.0 + 18) * radiusScale);
 }
 
 export interface SpawnOptions {
@@ -27,6 +27,7 @@ export interface SpawnOptions {
 }
 
 export function createEnemy(state: GameState, type: EnemyType, id: number, opts: SpawnOptions = {}): Enemy {
+  const R = state.rng;
   const def = ENEMIES[type];
   const aspect = state.aspect || 1.78;
   const halfW72 = 72 * TAN_HALF_FOV * aspect;
@@ -39,7 +40,7 @@ export function createEnemy(state: GameState, type: EnemyType, id: number, opts:
     hp: def.hp,
     maxHp: def.hp,
     alive: true,
-    lockable: opts.lockable ?? (type !== "boss"),
+    lockable: opts.lockable ?? (type !== "boss" && type !== "convoy"),
     pos: { x: 0, y: 0, z: opts.z ?? -140 },
     screen: { x: 0, y: 0, visible: false, radius: 0, dist: 0 },
     spawnTime: state.time,
@@ -57,8 +58,11 @@ export function createEnemy(state: GameState, type: EnemyType, id: number, opts:
     dodgeDir: 1,
     dodgeOffsetX: 0,
     dodgeCooldown: 0,
-    fireTimer: def.fireInterval > 0 ? def.fireInterval * rand(0.9, 1.6) + 0.8 : 9999,
+    fireTimer: def.fireInterval > 0 ? def.fireInterval * rand(R, 0.9, 1.6) + 0.8 : 9999,
     hitFlash: 0,
+    paint: 0,
+    painted: false,
+    paintOrder: 0,
     parentId: opts.parentId ?? null,
     orbitAngle: opts.orbitAngle ?? 0,
     orbitRadius: opts.orbitRadius ?? 0,
@@ -77,38 +81,58 @@ export function createEnemy(state: GameState, type: EnemyType, id: number, opts:
     return e;
   }
 
+  if (type === "convoy") {
+    e.pos = { x: opts.baseX ?? 0, y: opts.baseY ?? -15, z: opts.z ?? -104 };
+    e.baseX = e.pos.x;
+    e.baseY = e.pos.y;
+    e.phase = rand(R, 0, Math.PI * 2);
+    return e;
+  }
+
   // Standard travel enemy: starts far, flies toward the camera, wraps around.
-  const z = opts.z ?? -rand(128, 160);
+  const z = opts.z ?? -rand(R, 128, 160);
   e.pos = { x: 0, y: 0, z };
   if (opts.baseX !== undefined) e.baseX = opts.baseX;
-  else e.baseX = pickSign() * rand(0.2, 0.72) * halfW72;
+  else e.baseX = pickSign(R) * rand(R, 0.2, 0.72) * halfW72;
   if (opts.baseY !== undefined) e.baseY = opts.baseY;
-  else e.baseY = pickSign() * rand(0.08, 0.5) * halfH72;
+  else e.baseY = pickSign(R) * rand(R, 0.08, 0.5) * halfH72;
   e.pos.x = e.baseX;
   e.pos.y = e.baseY;
 
   if (type === "scout") {
-    e.ampX = rand(4, 10);
-    e.ampY = rand(1.5, 4);
-    e.freq = rand(1.5, 2.4);
+    e.ampX = rand(R, 4, 10);
+    e.ampY = rand(R, 1.5, 4);
+    e.freq = rand(R, 1.5, 2.4);
   } else if (type === "interceptor") {
-    e.ampX = rand(3, 8);
-    e.ampY = rand(1, 3);
-    e.freq = rand(1.1, 1.7);
+    e.ampX = rand(R, 3, 8);
+    e.ampY = rand(R, 1, 3);
+    e.freq = rand(R, 1.1, 1.7);
   } else if (type === "heavy") {
-    e.ampX = rand(1, 3);
-    e.ampY = rand(0.5, 1.5);
-    e.freq = rand(0.3, 0.5);
+    e.ampX = rand(R, 1, 3);
+    e.ampY = rand(R, 0.5, 1.5);
+    e.freq = rand(R, 0.3, 0.5);
   } else if (type === "jammer") {
-    e.ampX = rand(5, 9);
-    e.ampY = rand(2, 4);
-    e.freq = rand(0.5, 0.8);
+    e.ampX = rand(R, 5, 9);
+    e.ampY = rand(R, 2, 4);
+    e.freq = rand(R, 0.5, 0.8);
+  } else if (type === "stalker") {
+    e.ampX = rand(R, 2, 5);
+    e.ampY = rand(R, 1, 2.5);
+    e.freq = rand(R, 0.4, 0.7);
+  } else if (type === "splitter") {
+    e.ampX = rand(R, 4, 8);
+    e.ampY = rand(R, 2, 4);
+    e.freq = rand(R, 0.9, 1.4);
+  } else if (type === "shield") {
+    e.ampX = rand(R, 3, 6);
+    e.ampY = rand(R, 1.5, 3);
+    e.freq = rand(R, 0.6, 0.9);
   } else {
-    e.ampX = rand(4, 9);
-    e.ampY = rand(1.5, 4);
-    e.freq = rand(0.8, 1.3);
+    e.ampX = rand(R, 4, 9);
+    e.ampY = rand(R, 1.5, 4);
+    e.freq = rand(R, 0.8, 1.3);
   }
-  e.phase = rand(0, Math.PI * 2);
+  e.phase = rand(R, 0, Math.PI * 2);
   // Keep the start point consistent with the oscillation.
   e.pos.x = e.baseX + Math.sin(e.phase) * e.ampX;
   e.pos.y = e.baseY + Math.sin(e.phase * 1.7) * e.ampY;
@@ -117,6 +141,7 @@ export function createEnemy(state: GameState, type: EnemyType, id: number, opts:
 
 /** Wrap an enemy that flew past the camera back to the far distance. */
 export function resetEnemyTravel(e: Enemy, state: GameState): void {
+  const R = state.rng;
   const aspect = state.aspect || 1.78;
   const halfW72 = 72 * TAN_HALF_FOV * aspect;
   const halfH72 = 72 * TAN_HALF_FOV;
@@ -127,10 +152,12 @@ export function resetEnemyTravel(e: Enemy, state: GameState): void {
   e.dodge = 0;
   e.dodgeCooldown = 0;
   e.dodgeOffsetX = 0;
-  e.phase = rand(0, Math.PI * 2);
-  e.baseX = pickSign() * rand(0.2, 0.72) * halfW72;
-  e.baseY = pickSign() * rand(0.08, 0.5) * halfH72;
-  e.pos.z = -rand(128, 160);
+  e.paint = 0;
+  e.painted = false;
+  e.phase = rand(R, 0, Math.PI * 2);
+  e.baseX = pickSign(R) * rand(R, 0.2, 0.72) * halfW72;
+  e.baseY = pickSign(R) * rand(R, 0.08, 0.5) * halfH72;
+  e.pos.z = -rand(R, 128, 160);
   e.pos.x = e.baseX + Math.sin(e.phase) * e.ampX;
   e.pos.y = e.baseY + Math.sin(e.phase * 1.7) * e.ampY;
   e.fireTimer = Math.max(e.fireTimer, 1.5);
@@ -139,6 +166,8 @@ export function resetEnemyTravel(e: Enemy, state: GameState): void {
 export interface AiContext {
   isCandidate: boolean;
   isLocked: boolean;
+  /** true when the player's aim is resting on this enemy (stalkers freeze) */
+  lookedAt: boolean;
 }
 
 /** Move one enemy for this frame. Mutates the enemy. */
@@ -165,7 +194,19 @@ export function updateEnemy(e: Enemy, state: GameState, ctx: AiContext, dt: numb
     return;
   }
 
+  if (e.type === "convoy") {
+    e.pos.x = e.baseX + Math.sin(e.age * 0.25 + e.phase) * 2;
+    e.pos.y = e.baseY + Math.sin(e.age * 0.5) * 0.5;
+    e.pos.z = -104 + Math.sin(e.age * 0.3 + e.phase) * 1.5;
+    return;
+  }
+
   const def = ENEMIES[e.type];
+
+  // Stalker: only moves when the player is not looking at it.
+  if (e.type === "stalker" && ctx.lookedAt) {
+    return;
+  }
 
   // Interceptor: breaks away when it becomes the lock candidate.
   if (e.type === "interceptor" && ctx.isCandidate && !ctx.isLocked && e.dodge <= 0 && e.dodgeCooldown <= 0 && e.age > 0.5) {

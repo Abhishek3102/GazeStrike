@@ -25,8 +25,8 @@ const STEPS = [
   },
   {
     n: "03",
-    title: "Lock & Fire",
-    text: "Rest your gaze on a target until the ring fills cyan, then press Space or click. Firing early counts as a miss.",
+    title: "Paint & Release",
+    text: "Rest your gaze on a target to paint it. Paint up to four, then press E to release homing missiles at all of them for a big multiplier.",
   },
 ];
 
@@ -35,6 +35,8 @@ const MODE_ENV: Record<string, string> = {
   survival: "Storm Front",
   boss: "Orbital Dusk",
   training: "Dawn Patrol",
+  rush: "Desert Canyon",
+  daily: "Dawn Patrol · new seed each day",
   campaign: "6 missions, 5 environments",
 };
 
@@ -50,33 +52,33 @@ export default function LandingPage() {
       <section className="hero">
         <HeroScene />
         <div className="hero-inner">
-          <div className="eyebrow">Eye-controlled aerial combat</div>
+          <div className="eyebrow">Playable action movie · Eye-controlled aerial combat</div>
           <h1>
             Your eyes <span>are the weapon.</span>
           </h1>
           <p className="lead">
-            PilotSight is a browser dogfighting game. Look at an enemy until the lock ring closes, then fire. Calibrate in under a
-            minute and fly in a 3D cockpit. No install. Video stays on your device.
+            The seas rose. People live in floating cities. A machine swarm called the Choir has taken the sky. You are Kestrel, a new
+            Sight pilot. Your helmet fires through your eyes, your hands fly the jet, and your wingman Jinx flies beside you.
           </p>
           <div className="hero-actions">
-            <Link href="/play" className="btn btn-primary">
-              Play Now
+            <Link href="/play?mode=campaign&mission=m1" className="btn btn-primary">
+              Fly Glass Harbour
             </Link>
-            <a href="#how-it-works" className="btn btn-ghost">
-              See How It Works
-            </a>
+            <Link href="/missions" className="btn btn-ghost">
+              Choose a Mission
+            </Link>
           </div>
-          <div className="hero-note">Mouse aim works without a camera. Eye tracking needs a webcam and a 30 second calibration.</div>
+          <div className="hero-note">Mouse aim works without a camera. Eye tracking needs a webcam and a 30 second calibration. Video stays on your device.</div>
         </div>
       </section>
 
       <div className="strip" aria-label="Key numbers">
         <div>
-          <strong>5</strong>
+          <strong>7</strong>
           <span>Game modes</span>
         </div>
         <div>
-          <strong>6</strong>
+          <strong>9</strong>
           <span>Enemy types + boss</span>
         </div>
         <div>
@@ -88,6 +90,40 @@ export default function LandingPage() {
           <span>Video bytes uploaded</span>
         </div>
       </div>
+
+      <section className="section" id="carrier">
+        <div className="section-head">
+          <div className="eyebrow">Aboard the carrier</div>
+          <h2>Your home between missions.</h2>
+          <p>The carrier is the main menu. Meet the crew, change your jet, fly the simulator, and remember the ones you could not save.</p>
+        </div>
+        <div className="grid grid-4">
+          <Link href="/hangar" className="panel carrier-card">
+            <div className="feature-num">01 · HANGAR</div>
+            <h3>Your jet</h3>
+            <p>Pick an airframe, see its special power, and buy reticle skins from the Quartermaster.</p>
+            <span className="mono">Open hangar →</span>
+          </Link>
+          <Link href="/crew" className="panel carrier-card">
+            <div className="feature-num">02 · CREW ROOM</div>
+            <h3>Kestrel, Anchor, Jinx, Moth, Nightjar</h3>
+            <p>Talk to the crew. Their lines change with how you flew and who you saved.</p>
+            <span className="mono">Talk to the crew →</span>
+          </Link>
+          <Link href="/missions" className="panel carrier-card">
+            <div className="feature-num">03 · SIMULATOR</div>
+            <h3>Dogfight, Survival, Training, Rush</h3>
+            <p>Short modes live here next to the campaign. Train your gaze, then fly the story.</p>
+            <span className="mono">Enter simulator →</span>
+          </Link>
+          <Link href="/crew#memorial" className="panel carrier-card">
+            <div className="feature-num">04 · MEMORIAL WALL</div>
+            <h3>Names we carry</h3>
+            <p>If Jinx falls in Glass Harbour, his name goes on the wall and his radio stays silent.</p>
+            <span className="mono">Visit the wall →</span>
+          </Link>
+        </div>
+      </section>
 
       <section className="section" id="how-it-works">
         <div className="section-head">
@@ -108,8 +144,8 @@ export default function LandingPage() {
 
       <section className="section" id="modes">
         <div className="section-head">
-          <div className="eyebrow">Game modes</div>
-          <h2>Five ways to fly.</h2>
+          <div className="eyebrow">Simulator &amp; campaign</div>
+          <h2>Seven ways to fly.</h2>
           <p>Every mode works with eye tracking or mouse aim. All progress saves in this browser — no account needed.</p>
         </div>
         <div className="grid grid-5">
@@ -142,12 +178,12 @@ export default function LandingPage() {
             <div className="eyebrow">Your eyes are the joystick</div>
             <h2 style={{ marginBottom: 14 }}>Aim with a look. Confirm with a key.</h2>
             <p>
-              Looking at an enemy does not destroy it. Your gaze fills a lock ring around the target. When the ring snaps shut, the
-              reticle turns cyan and the lock tone plays. Then you press Space or click to fire.
+              Sweep your gaze across enemies to paint them, then press E to release homing missiles at all painted targets.
+              One target gives x1 score, four targets give x8. Hold your gaze to fill a lock ring, then press Space or click to fire the gun.
             </p>
             <p>
-              Each enemy type resists for a different time: Scouts lock in 0.6 s, Fighters in 1.0 s, Heavy Bombers in 1.6 s.
-              Interceptors break away when a lock starts. Jammers add noise to the HUD until you destroy them.
+              Each enemy type resists in its own way: Interceptors break away, Jammers flood the HUD, Stalkers freeze when you look at them,
+              Splitters break into scouts and Shield Drones halve damage to others. Dodge with A / D and trigger Overdrive with Q.
             </p>
             <p>
               No webcam? Choose mouse aim. It feeds the same lock system, so every mode and mission stays playable.

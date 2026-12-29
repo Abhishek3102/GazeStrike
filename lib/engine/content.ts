@@ -6,7 +6,67 @@ import type {
   ModeDef,
   ModeId,
   MissionDef,
+  ReticleDef,
+  StoryBeat,
 } from "./types";
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  role: string;
+  portrait: string;
+  color: string;
+  bio: string;
+}
+
+export const CHARACTERS: CharacterDef[] = [
+  {
+    id: "kestrel",
+    name: "Kestrel",
+    role: "Sight Pilot · You",
+    portrait: "/assets/portraits/kestrel.jpg",
+    color: "#22E6FF",
+    bio: "Newest Sight pilot on the carrier. The helmet fires your guns through your eyes. The Choir is starting to look back through them.",
+  },
+  {
+    id: "anchor",
+    name: "Commander Anchor",
+    role: "Carrier commander",
+    portrait: "/assets/portraits/anchor.jpg",
+    color: "#FFD166",
+    bio: "She runs the carrier and the Sight programme. She abandoned the first Sight pilot, and she has not said why.",
+  },
+  {
+    id: "jinx",
+    name: "Jinx",
+    role: "Wingman",
+    portrait: "/assets/portraits/jinx.jpg",
+    color: "#FF8A3D",
+    bio: "Flies beside you and never stops talking. He will not leave your wing. He can die if you fail him.",
+  },
+  {
+    id: "moth",
+    name: "Moth",
+    role: "Flight mechanic",
+    portrait: "/assets/portraits/moth.jpg",
+    color: "#3DFFA2",
+    bio: "Nineteen years old and builds your upgrades from spare parts. Her family lives in Glass Harbour, under the Choir.",
+  },
+  {
+    id: "nightjar",
+    name: "Nightjar",
+    role: "Enemy ace",
+    portrait: "/assets/portraits/nightjar.jpg",
+    color: "#B58CFF",
+    bio: "An elite Choir pilot who flies exactly like you. Is he the first Sight pilot? He wants Anchor to answer for it.",
+  },
+];
+
+export function getCharacter(id: string): CharacterDef | undefined {
+  const key = id.toLowerCase();
+  if (key === "commander anchor") return CHARACTERS.find((c) => c.id === "anchor");
+  return CHARACTERS.find((c) => c.id === key || c.name.toLowerCase() === key);
+}
 
 export const FOV_DEG = 62;
 export const TAN_HALF_FOV = Math.tan((FOV_DEG * Math.PI) / 360);
@@ -21,7 +81,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 100,
     xp: 20,
     credits: 5,
-    worldRadius: 4.2,
+    worldRadius: 5.2,
     damage: 4,
     fireInterval: 3.4,
     color: "#FFD166",
@@ -35,7 +95,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 180,
     xp: 35,
     credits: 8,
-    worldRadius: 5.6,
+    worldRadius: 7,
     damage: 7,
     fireInterval: 2.7,
     color: "#FF8A3D",
@@ -49,7 +109,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 420,
     xp: 80,
     credits: 20,
-    worldRadius: 9.5,
+    worldRadius: 12,
     damage: 12,
     fireInterval: 2.3,
     color: "#FF3B5C",
@@ -63,7 +123,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 260,
     xp: 50,
     credits: 12,
-    worldRadius: 4.6,
+    worldRadius: 5.6,
     damage: 6,
     fireInterval: 3.0,
     color: "#3DFFA2",
@@ -77,7 +137,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 380,
     xp: 70,
     credits: 16,
-    worldRadius: 7.2,
+    worldRadius: 8.8,
     damage: 5,
     fireInterval: 3.6,
     color: "#B58CFF",
@@ -91,7 +151,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 300,
     xp: 40,
     credits: 8,
-    worldRadius: 4.2,
+    worldRadius: 4.8,
     damage: 0,
     fireInterval: 0,
     color: "#22E6FF",
@@ -105,10 +165,66 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     score: 1500,
     xp: 300,
     credits: 100,
-    worldRadius: 26,
+    worldRadius: 34,
     damage: 10,
     fireInterval: 1.5,
     color: "#FF3B5C",
+  },
+  stalker: {
+    type: "stalker",
+    label: "STALKER",
+    hp: 2,
+    lockTime: 0.8,
+    speed: 16,
+    score: 300,
+    xp: 55,
+    credits: 14,
+    worldRadius: 7.2,
+    damage: 8,
+    fireInterval: 3.2,
+    color: "#5FE8C8",
+  },
+  splitter: {
+    type: "splitter",
+    label: "SPLITTER",
+    hp: 2,
+    lockTime: 0.75,
+    speed: 24,
+    score: 320,
+    xp: 60,
+    credits: 14,
+    worldRadius: 8,
+    damage: 6,
+    fireInterval: 3.4,
+    color: "#FFB86B",
+  },
+  shield: {
+    type: "shield",
+    label: "SHIELD DRONE",
+    hp: 2,
+    lockTime: 0.6,
+    speed: 18,
+    score: 280,
+    xp: 50,
+    credits: 12,
+    worldRadius: 7.6,
+    damage: 3,
+    fireInterval: 4.4,
+    color: "#6FA8FF",
+  },
+  convoy: {
+    type: "convoy",
+    label: "CIVILIAN SHIP",
+    hp: 999,
+    lockTime: 99,
+    speed: 0,
+    score: 0,
+    xp: 0,
+    credits: 0,
+    worldRadius: 12,
+    damage: 0,
+    fireInterval: 0,
+    color: "#8FD8FF",
   },
 };
 
@@ -117,6 +233,9 @@ export const AIRCRAFT: AircraftDef[] = [
     id: "valkyrie",
     name: "Valkyrie MK-I",
     tagline: "Balanced starter fighter.",
+    specialName: "Repair Burst",
+    specialCd: 20,
+    specialDesc: "Restores 25 hull.",
     hull: 100,
     shield: 30,
     handling: 1,
@@ -131,6 +250,9 @@ export const AIRCRAFT: AircraftDef[] = [
     id: "thunderbolt",
     name: "Thunderbolt",
     tagline: "Heavy cannon. Extra damage, more heat.",
+    specialName: "Heavy Missile",
+    specialCd: 14,
+    specialDesc: "Doubles the next missile volley.",
     hull: 115,
     shield: 30,
     handling: 0.88,
@@ -145,6 +267,9 @@ export const AIRCRAFT: AircraftDef[] = [
     id: "ghost",
     name: "Ghost",
     tagline: "Steady frame. Longer lock retention.",
+    specialName: "Phase Cloak",
+    specialCd: 18,
+    specialDesc: "Evades all fire for 4 seconds.",
     hull: 90,
     shield: 35,
     handling: 0.92,
@@ -159,6 +284,9 @@ export const AIRCRAFT: AircraftDef[] = [
     id: "solaris",
     name: "Solaris",
     tagline: "Cooling fins. Fire longer before overheat.",
+    specialName: "Solar Beam",
+    specialCd: 12,
+    specialDesc: "Burns the locked target for heavy damage.",
     hull: 100,
     shield: 30,
     handling: 1.08,
@@ -311,6 +439,22 @@ export const MODES: ModeDef[] = [
     objective: "Hold gaze on 12 targets",
   },
   {
+    id: "rush",
+    name: "Eye Rush",
+    tagline: "60 second score attack",
+    description: "Pure speed. Sixty seconds, fast spawns, no mercy. Restart in one key.",
+    env: "desert",
+    objective: "Score as high as you can in 60 s",
+  },
+  {
+    id: "daily",
+    name: "Daily Sortie",
+    tagline: "Same sky for everyone",
+    description: "One seeded sortie per day. Every pilot faces the same enemy pattern today.",
+    env: "dawn",
+    objective: "Destroy 12 enemies · daily seed",
+  },
+  {
     id: "campaign",
     name: "Campaign",
     tagline: "Operation First Light",
@@ -324,19 +468,19 @@ export const CAMPAIGN: MissionDef[] = [
   {
     id: "m1",
     index: 0,
-    name: "Warm-up Flight",
+    name: "Glass Harbour",
     brief:
-      "Incoming scouts on a dawn patrol. This is your first real stick time. Keep your eyes calm and let the lock ring fill.",
-    objective: "Destroy 5 scouts",
-    threat: "LOW",
+      "The seas rose. People live in floating cities. A machine swarm called the Choir has taken the sky above Glass Harbour. Suit up, launch from the carrier, and fly with Jinx to find the bomb drone hiding in the civilian convoy.",
+    objective: "Fly the Glass Harbour story",
+    threat: "STORY",
     env: "dawn",
-    timeLimit: 75,
-    targetKills: 5,
-    spawnTypes: ["scout"],
+    timeLimit: 480,
+    targetKills: 0,
+    spawnTypes: [],
     spawnInterval: 2.0,
     maxAlive: 3,
-    parTime: 35,
-    killTypes: ["scout"],
+    parTime: 330,
+    story: true,
   },
   {
     id: "m2",
@@ -427,6 +571,155 @@ export function getMission(id: string): MissionDef | undefined {
   return CAMPAIGN.find((m) => m.id === id);
 }
 
+/** Glass Harbour: one mission that changes its activity every few beats. */
+export const STORY_BEATS: Record<string, StoryBeat[]> = {
+  m1: [
+    {
+      id: "launch",
+      title: "Launch",
+      subtitle: "Carrier deck · Glass Harbour",
+      objective: "Launch from the carrier",
+      seconds: 6,
+      wingman: "none",
+      lines: [
+        { at: 0.2, speaker: "Commander Anchor", text: "Kestrel, you are clear. Catapult in three." },
+        { at: 1.2, speaker: "Moth", text: "Sight is live. Those nine lights are your calibration. Just look, and the jet obeys." },
+        { at: 3.4, speaker: "Jinx", text: "Try to keep up, rookie. I'll be right beside you." },
+      ],
+    },
+    {
+      id: "formation",
+      title: "Formation",
+      subtitle: "Low over the bay",
+      objective: "Follow Jinx over Glass Harbour",
+      seconds: 10,
+      wingman: "jinx",
+      lines: [
+        { at: 0.3, speaker: "Jinx", text: "See the floating city? The Choir hit it an hour ago. People are still down there." },
+        { at: 4.2, speaker: "Jinx", text: "W and S climb and dive. A and D slide. Hold Shift to boost. V swaps the camera." },
+        { at: 7.8, speaker: "Commander Anchor", text: "Convoy ahead. Three civilian ships on the water." },
+      ],
+    },
+    {
+      id: "scan",
+      title: "Scan",
+      subtitle: "Three ships, one bomb drone",
+      objective: "Scan the convoy ships — hold your aim on each hull",
+      scans: 3,
+      wingman: "jinx",
+      lines: [
+        { at: 0.2, speaker: "Commander Anchor", text: "One of those ships carries a bomb drone. Hold your eyes on each ship to scan it." },
+        { at: 2.0, speaker: "Moth", text: "Keep your gaze on a hull for a second. I'll read the signal from here." },
+      ],
+    },
+    {
+      id: "ambush",
+      title: "Ambush",
+      subtitle: "The Choir wakes up",
+      objective: "Destroy 8 Choir drones",
+      kills: 8,
+      spawnTypes: ["scout", "fighter", "scout", "splitter", "fighter"],
+      spawnInterval: 1.15,
+      maxAlive: 4,
+      spawnCount: 14,
+      wingman: "jinx",
+      lines: [
+        { at: 0.2, speaker: "Jinx", text: "Contacts! They came out of the clouds. Paint them and hit E!" },
+        { at: 2.5, speaker: "Commander Anchor", text: "More than we thought. Clear the sky, Kestrel." },
+        { at: 6.5, speaker: "Jinx", text: "Nice volley! Keep painting, don't stop moving!" },
+      ],
+    },
+    {
+      id: "city",
+      title: "City Chase",
+      subtitle: "Between the towers",
+      objective: "Destroy 6 drones between the city towers",
+      kills: 6,
+      spawnTypes: ["interceptor", "scout", "fighter", "interceptor"],
+      spawnInterval: 1.05,
+      maxAlive: 5,
+      spawnCount: 11,
+      wingman: "jinx",
+      lines: [
+        { at: 0.2, speaker: "Jinx", text: "They're pulling back into the city! Stay low, between the towers!" },
+        { at: 4.0, speaker: "Commander Anchor", text: "Watch the towers. Keep your eyes moving." },
+      ],
+    },
+    {
+      id: "choice",
+      title: "The Choice",
+      subtitle: "Only one is in reach",
+      objective: "Choose who you save",
+      wingman: "jinx",
+      choice: {
+        prompt: "Jinx is hit. A ferry full of people is sinking. You can reach only one.",
+        options: [
+          { id: "jinx", label: "Save Jinx", desc: "Jinx lives. The ferry goes down." },
+          { id: "ferry", label: "Save the ferry", desc: "The ferry survives. Jinx does not." },
+        ],
+      },
+      lines: [
+        { at: 0.2, speaker: "Jinx", text: "Kestrel—! I'm hit! The ferry— I can't reach it!" },
+        { at: 1.4, speaker: "Commander Anchor", text: "You can only reach one. Choose, pilot." },
+      ],
+      choiceLines: {
+        jinx: [
+          { speaker: "Jinx", text: "You came back for me. I won't forget that." },
+          { speaker: "Commander Anchor", text: "Ferry is down. We remember them." },
+        ],
+        ferry: [
+          { speaker: "Commander Anchor", text: "Ferry is clear. People are alive because of you." },
+          { speaker: "Jinx", text: "...Tell Moth I'm sorry." },
+        ],
+      },
+    },
+    {
+      id: "boss",
+      title: "Harbour Carrier",
+      subtitle: "Too big for the screen",
+      objective: "Break the harbour carrier's weak points",
+      boss: true,
+      wingman: "none",
+      lines: [
+        { at: 0.2, speaker: "Commander Anchor", text: "It's the Choir carrier. Its shield cycles open and closed. Hit the weak points when it drops." },
+        { at: 5.5, speaker: "Moth", text: "Those points are the engines. Break them and it falls into the sea." },
+      ],
+    },
+    {
+      id: "nightjar",
+      title: "Nightjar",
+      subtitle: "Everything goes quiet",
+      objective: "Hold your course",
+      seconds: 9,
+      quiet: true,
+      wingman: "nightjar",
+      lines: [
+        { at: 0.4, speaker: "Nightjar", text: "Hello, Kestrel." },
+        { at: 2.6, speaker: "Nightjar", text: "You fly exactly like the first Sight pilot." },
+        { at: 4.6, speaker: "Commander Anchor", text: "Don't listen to him. Keep your eyes on your jet." },
+        { at: 6.0, speaker: "Nightjar", text: "Anchor knows what she did to him." },
+        { at: 7.4, speaker: "Nightjar", text: "Sight offline." },
+      ],
+    },
+    {
+      id: "crash",
+      title: "Crash Landing",
+      subtitle: "Cockpit on fire",
+      objective: "Restart the breakers — hold your gaze on each one",
+      breakers: 3,
+      wingman: "none",
+      lines: [
+        { at: 0.2, speaker: "Moth", text: "He killed your Sight! Breakers popped. Look at each one to reset it!" },
+        { at: 2.0, speaker: "Commander Anchor", text: "Bring her home, Kestrel. One hand on the stick." },
+      ],
+    },
+  ],
+};
+
+export function getStoryBeats(missionId: string): StoryBeat[] {
+  return STORY_BEATS[missionId] ?? [];
+}
+
 export const MODE_SETUP: Record<
   ModeId,
   { env: string; timeLimit: number; targetKills: number; objective: string; spawnTypes: EnemyType[]; spawnInterval: number; maxAlive: number; difficulty: number }
@@ -436,7 +729,27 @@ export const MODE_SETUP: Record<
     timeLimit: 90,
     targetKills: 12,
     objective: "Destroy 12 enemies",
-    spawnTypes: ["scout", "fighter", "scout", "interceptor", "fighter", "heavy", "jammer", "fighter"],
+    spawnTypes: ["scout", "fighter", "scout", "interceptor", "fighter", "heavy", "jammer", "fighter", "stalker", "splitter", "shield"],
+    spawnInterval: 1.5,
+    maxAlive: 4,
+    difficulty: 1,
+  },
+  rush: {
+    env: "desert",
+    timeLimit: 60,
+    targetKills: 0,
+    objective: "Score as high as you can in 60 s",
+    spawnTypes: ["scout", "fighter", "scout", "interceptor", "splitter", "scout", "fighter", "stalker"],
+    spawnInterval: 0.85,
+    maxAlive: 5,
+    difficulty: 1,
+  },
+  daily: {
+    env: "dawn",
+    timeLimit: 90,
+    targetKills: 12,
+    objective: "Destroy 12 enemies · daily seed",
+    spawnTypes: ["scout", "fighter", "scout", "interceptor", "fighter", "heavy", "jammer", "fighter", "stalker", "splitter", "shield"],
     spawnInterval: 1.5,
     maxAlive: 4,
     difficulty: 1,
@@ -482,6 +795,13 @@ export const MODE_SETUP: Record<
     difficulty: 1,
   },
 };
+
+export const RETICLES: ReticleDef[] = [
+  { id: "classic", name: "Classic Ring", price: 0 },
+  { id: "halo", name: "Halo", price: 120 },
+  { id: "diamond", name: "Diamond", price: 150 },
+  { id: "cross", name: "Vector Cross", price: 180 },
+];
 
 export const RANKS = [
   { name: "Cadet", xp: 0 },
